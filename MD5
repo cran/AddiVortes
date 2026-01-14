@@ -1,4 +1,4 @@
-0cf50c2ad2d1b93cd1021297f2cad42f *DESCRIPTION
+d98b99076524970b01a4e13a6fe38c15 *DESCRIPTION
 f210375aff7ed41093fdb2b861efa7af *NAMESPACE
 6c2ad49469d2573f4ecacdf14a1fadd4 *R/0_AcceptanceProbability.R
 496221c140170cc36c2a532618e653a7 *R/0_CalculateResiduals.R
@@ -14,13 +14,13 @@ f8014071d0859407c777bfa67e432910 *R/0_ShiftScale.R
 aff23eac027a383c1a703b0a44a3dd35 *R/AddiVortes.R
 9abe6785ff282655cd67f93ed7c1186a *R/AddiVortesFit.R
 015d40042ddf99f90f53863949989ecb *README.md
-d89b4732805b5e308c970a5fc96dd56f *build/vignette.rds
+6044102a85f30408a9a1d2d5d2b6172e *build/vignette.rds
 057253e3b7d39db7b5bbe6c197a8b229 *inst/doc/introduction.R
 6c4066f6bc4edfb8b6268af4bbf83a3a *inst/doc/introduction.Rmd
-10d18986e32ae22e5cfb99476b9e35a9 *inst/doc/introduction.html
+cc3da094fe1dba53af55cf85884c1be6 *inst/doc/introduction.html
 cb1c6c2d5ab729762766ecb01dca1bc7 *inst/doc/prediction.R
 c1ab2d7b0a85e06d31f2e7ffcaf837d6 *inst/doc/prediction.Rmd
-634395e54fd646ab81724cd1d4c4b818 *inst/doc/prediction.html
+636e7a4eb604687a101fd342058f0dd8 *inst/doc/prediction.html
 bfa0b3c42bff78e82c5d96beb212d92f *man/AddiVortes-package.Rd
 078becb44963071dcd79bbcd21246aa8 *man/AddiVortes.Rd
 7d3777ba92d34d482cd5b02c9144b06a *man/new_AddiVortesFit.Rd
@@ -28,7 +28,7 @@ bfa0b3c42bff78e82c5d96beb212d92f *man/AddiVortes-package.Rd
 bacb1307fbdbed8626d2b4d502b21722 *man/predict.AddiVortesFit.Rd
 de141193e9a5e5547ce4859835c1d798 *man/print.AddiVortesFit.Rd
 792fea94cf8f2ebb7b173615b5396edd *man/summary.AddiVortesFit.Rd
-8ab7182ac9188c22ec16493679c7f00e *src/addi_vortes_code.cpp
+76a32189dee2a8bae0ef50d87f8cf98e *src/addi_vortes_code.cpp
 a76fe3f3ff57af2c512b76a7efa67ee8 *src/init.c
 cf7b4d941099eeabe2d5d5dafdf15a17 *tests/testthat.R
 7d626b3a9a4d26053653be8254453fb5 *tests/testthat/test-Overall.R
