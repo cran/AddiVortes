@@ -2,7 +2,7 @@
 % Please edit documentation in R/AddiVortes.R
 \name{AddiVortes}
 \alias{AddiVortes}
-\title{AddiVortes}
+\title{Fit an AddiVortes regression model}
 \usage{
 AddiVortes(
   y,
@@ -15,16 +15,22 @@ AddiVortes(
   k = 3,
   sd = 0.8,
   Omega = min(3, ncol(x)),
-  LambdaRate = 25,
-  IntialSigma = "Linear",
+  LambdaRate = 5,
+  InitialSigma = "Linear",
   thinning = 1,
-  showProgress = TRUE
+  metric = "E",
+  members = NULL,
+  catScaling = 1,
+  cat.onehot = TRUE,
+  showProgress = interactive()
 )
 }
 \arguments{
 \item{y}{A vector of the output values.}
 
-\item{x}{A matrix of the covariates.}
+\item{x}{A matrix or data frame of the covariates. Character and factor columns
+are treated as categorical variables and automatically converted to d-1 binary
+indicator variables via one-hot encoding (with the first level as reference).}
 
 \item{m}{The number of tessellations.}
 
@@ -38,28 +44,62 @@ AddiVortes(
 
 \item{k}{The number of centres.}
 
-\item{sd}{The standard deviation.}
+\item{sd}{The standard deviation used in centre proposals.}
 
-\item{Omega}{Omega/(number of covariates) is the prior probability of adding a dimension.}
+\item{Omega}{Omega/(number of covariates) is the prior probability of
+adding a dimension.}
 
 \item{LambdaRate}{The rate of the Poisson distribution for the number of centres.}
 
-\item{IntialSigma}{The method used to calculate the initial variance.}
+\item{InitialSigma}{The method used to calculate the initial variance.}
 
 \item{thinning}{The thinning rate.}
 
-\item{showProgress}{Logical; if TRUE (default), progress bars and messages are shown during fitting.}
+\item{metric}{Either "E" (Euclidean, default), "S" (Spherical), or "C" (Categorical).}
+
+\item{members}{If needed, indicates membership of covariates into different
+subspaces (needed if using multiple spheres in covariate space). Default \code{NULL}.}
+
+\item{catScaling}{Numeric scalar controlling the scale of binary indicator
+variables created from categorical covariates. Each binary indicator takes
+values 0 (reference level) or \code{catScaling} (non-reference level).
+The default value of 1 matches the range of continuous covariates, which are
+normalised to \code{[-0.5, 0.5]} (range = 1) during fitting, so categorical
+differences receive comparable weight to continuous differences in the distance
+calculations. Increase above 1 to give categorical differences more weight;
+decrease below 1 to give them less weight. Binary indicator columns are named
+\code{<colname>_<level>} (e.g. a column \code{grp} with levels \code{"A"},
+\code{"B"}, \code{"C"} produces columns \code{grp_B} and \code{grp_C}, with
+\code{"A"} as the reference level).}
+
+\item{cat.onehot}{Should categorical covariates be one-hot encoded? Default \code{TRUE}.}
+
+\item{showProgress}{Logical; if TRUE, progress bars and messages are shown during fitting.}
 }
 \value{
-An AddiVortesFit object containing the posterior samples of the
-tessellations, dimensions and predictions.
+An AddiVortes object containing the posterior samples of the
+tessellations, dimensions and predictions, plus per-iteration trace
+statistics used by \code{traceplots()}.
 }
 \description{
-The AddiVortes function is a Bayesian nonparametric regression model that uses a
-tessellation to model the relationship between the covariates and the output values.
-The model uses a backfitting algorithm to sample from the posterior distribution of
-the output values for each tessellation. The function returns the RMSE value for
-the test samples.
+The AddiVortes model is a Bayesian nonparametric regression model that
+uses a tessellation to model the relationship between the covariates and
+the output values. The model uses a backfitting algorithm to sample from
+the posterior distribution of the output values for each tessellation.
+Alongside fitting details and the posterior sample, the function returns
+the RMSE value for the test samples.
+
+The function can handle multiple types of covariates, including continuous,
+spherical and categorical. Categorical covariates are automatically detected
+and one-hot encoded, with the first level of each categorical variable used
+as the reference category. The \code{catScaling} parameter allows control over
+the weight of categorical differences in distance calculations. For spherical
+covariates, the function assumes that the final spherical dimension
+corresponds to the polar angle, which has a range of 0 to 2*pi. The \code{metric}
+parameter can be used to specify the type of each covariate (Euclidean,
+Spherical, or Categorical), and the \code{members} parameter can indicate
+membership of covariates into different subspaces when using multiple spheres
+in covariate space.
 }
 \examples{
 \donttest{
@@ -69,6 +109,34 @@ x <- matrix(rnorm(50), 10, 5)
 y <- rnorm(10)
 # Fit model with reduced iterations for quick example
 fit <- AddiVortes(y, x, m = 5, totalMCMCIter = 50, mcmcBurnIn = 10)
+
+# Larger example with categorical covariates (d=2 and d=3) and a test set
+set.seed(456)
+n_train <- 200
+n_test <- 50
+x_train <- data.frame(
+  x1   = rnorm(n_train),
+  x2   = runif(n_train),
+  grp2 = sample(c("A", "B"), n_train, replace = TRUE),
+  grp3 = sample(c("low", "mid", "high"), n_train, replace = TRUE)
+)
+y_train <- x_train$x1 + ifelse(x_train$grp2 == "B", 1, 0) + rnorm(n_train, sd = 0.5)
+
+fit2 <- AddiVortes(y_train, x_train,
+  m = 10, totalMCMCIter = 200, mcmcBurnIn = 50,
+  catScaling = 1, showProgress = FALSE
+)
+
+x_test <- data.frame(
+  x1   = rnorm(n_test),
+  x2   = runif(n_test),
+  grp2 = sample(c("A", "B"), n_test, replace = TRUE),
+  grp3 = sample(c("low", "mid", "high"), n_test, replace = TRUE)
+)
+y_test <- x_test$x1 + ifelse(x_test$grp2 == "B", 1, 0) + rnorm(n_test, sd = 0.5)
+
+preds <- predict(fit2, x_test, showProgress = FALSE)
+test_rmse <- sqrt(mean((y_test - preds)^2))
 }
 
 }

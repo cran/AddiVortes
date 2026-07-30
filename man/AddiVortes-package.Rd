@@ -36,6 +36,7 @@ tessellations. Journal of Computational and Graphical Statistics.
 Authors:
 \itemize{
   \item Adam Stone \email{adam.stone2@durham.ac.uk} (\href{https://orcid.org/0009-0004-0058-6117}{ORCID})
+  \item Andrew Iskauskas \email{andrew.iskauskas@durham.ac.uk} (\href{https://orcid.org/0000-0003-2825-3651}{ORCID})
 }
 
 }
