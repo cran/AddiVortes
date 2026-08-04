@@ -1,6 +1,6 @@
 Package: AddiVortes
 Title: (Bayesian) Additive Voronoi Tessellations
-Version: 0.6.8
+Version: 0.6.9
 Authors@R: 
     c(person("Adam", "Stone", , "adam.stone2@durham.ac.uk",
              role = c("aut"),
@@ -35,11 +35,11 @@ LazyData: true
 Config/roxygen2/version: 8.0.0
 RoxygenNote: 7.3.3
 NeedsCompilation: yes
-Packaged: 2026-07-30 10:36:19 UTC; johnpaul
+Packaged: 2026-07-31 09:29:01 UTC; johnpaul
 Author: Adam Stone [aut] (ORCID: <https://orcid.org/0009-0004-0058-6117>),
   John Paul Gosling [aut, cre] (ORCID:
     <https://orcid.org/0000-0002-4072-3022>),
   Andrew Iskauskas [aut] (ORCID: <https://orcid.org/0000-0003-2825-3651>)
 Maintainer: John Paul Gosling <john-paul.gosling@durham.ac.uk>
 Repository: CRAN
-Date/Publication: 2026-07-30 14:50:02 UTC
+Date/Publication: 2026-08-04 00:20:02 UTC

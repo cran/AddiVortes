@@ -442,9 +442,6 @@ static AcceptanceComponents log_acceptance_components(
     R_new, n_new, sigmaSquared, sigmaSquaredMu);
   double log_lik = new_log_lik - old_log_lik;
 
-  const double prob_eps = 1e-10;
-  double prob = std::min(1.0 - prob_eps, std::max(0.0, omega / p));
-
   double acc = log_lik;
 
   if (mod == "AD") {
@@ -632,7 +629,7 @@ static ProposalResult propose_internal(
     for (int row = 0; row < nC; row++) {
       new_val = mus[new_dim-1] + norm_rand() * sd[new_dim-1];
       if (metric[new_dim-1] == 1)
-        if (dim_j[new_dim] == members.size() || members[new_dim] != members[new_dim-1])
+        if (new_dim == (int)members.size() || members[new_dim] != members[new_dim-1])
           new_val = period_shift(new_val, M_PI);
       if (metric[new_dim-1] == 2) {
         std::vector<int> which_cat = which_elem(2, metric);
