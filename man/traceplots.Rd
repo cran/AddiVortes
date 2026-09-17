@@ -2,19 +2,21 @@
 % Please edit documentation in R/AddiVortesFit.R
 \name{traceplots}
 \alias{traceplots}
-\title{Trace Plot Diagnostics}
+\title{Trace plots}
 \usage{
 traceplots(x, ...)
 }
 \arguments{
-\item{x}{A fitted model object.}
+\item{x}{An object.}
 
-\item{...}{Further arguments passed to methods.}
-}
-\value{
-This function is called for its side effect of creating plots and returns
-\code{NULL} invisibly.
+\item{...}{Additional arguments passed to methods.}
 }
 \description{
-Creates trace plots for MCMC diagnostics of a fitted model.
+S3 generic for MCMC trace plots of fitted AddiVortes models. Users should
+call \code{traceplots(fit)}; see \code{\link[=traceplots.AddiVortes]{traceplots.AddiVortes()}} for the method
+documentation.
 }
+\seealso{
+\code{\link[=traceplots.AddiVortes]{traceplots.AddiVortes()}}
+}
+\keyword{internal}

@@ -130,6 +130,32 @@ test_that("covariate summary helper reports counts and categorical encoding", {
   )
 })
 
+test_that("covariate summary helper reports Eskin distance when cat.onehot is FALSE", {
+  x <- data.frame(
+    cont = c(1, 2, 3),
+    grp = factor(c("A", "B", "C"))
+  )
+
+  summary_lines <- AddiVortes:::formatCovariateSummary_internal(
+    x,
+    metric = c("E", "E"),
+    catEncoding = NULL,
+    coh = FALSE
+  )
+
+  expect_equal(
+    summary_lines,
+    c(
+      "Covariate summary: 1 continuous, 1 categorical.",
+      paste0(
+        "Categorical covariates use Eskin distance (cat.onehot = FALSE): ",
+        "each stays as one integer-coded column, with mismatch cost 2/d^2 ",
+        "for a variable with d levels."
+      )
+    )
+  )
+})
+
 test_that("AddiVortes startup output reports categorical encoding", {
   skip_on_cran()
   withr::local_seed(123)
@@ -154,6 +180,31 @@ test_that("AddiVortes startup output reports categorical encoding", {
     paste(output, collapse = "\n"),
     "Categorical covariates are expanded to"
   )
+})
+
+test_that("fit and predict show single-line progress bars", {
+  skip_on_cran()
+  withr::local_seed(21)
+  X <- matrix(rnorm(40), 8, 5)
+  Y <- rnorm(8)
+
+  fit_out <- capture.output(
+    fit <- AddiVortes(Y, X, m = 2, totalMCMCIter = 20, mcmcBurnIn = 5,
+                      showProgress = TRUE)
+  )
+  fit_text <- paste(fit_out, collapse = "\n")
+  expect_match(fit_text, "MCMC \\[")
+  expect_match(fit_text, "100%")
+  expect_match(fit_text, "Done\\.")
+
+  pred_out <- capture.output(
+    preds <- predict(fit, X, showProgress = TRUE)
+  )
+  pred_text <- paste(pred_out, collapse = "\n")
+  expect_match(pred_text, "Predict \\[")
+  expect_match(pred_text, "100%")
+  expect_match(pred_text, "Done\\.")
+  expect_length(preds, 8)
 })
 
 # --- Tests for predict.AddiVortes() ---
@@ -280,6 +331,42 @@ test_that("In- and out-of-sample predict methods match", {
   preds_out_of_sample <- sqrt(mean((Y_train - preds_out_of_sample)^2))
 
   expect_equal(preds_in_sample, preds_out_of_sample)
+})
+
+test_that("compiled ensemble predict matches the per-tessellation R reference", {
+  skip_on_cran()
+  withr::local_seed(99)
+  X <- matrix(rnorm(80), 16, 5)
+  Y <- rnorm(16)
+  fit <- AddiVortes(Y, X, m = 5, totalMCMCIter = 40, mcmcBurnIn = 10,
+                    showProgress = FALSE)
+  X_new <- matrix(rnorm(40), 8, 5)
+
+  preds_cpp <- predict(fit, X_new, showProgress = FALSE)
+
+  xNewScaled <- applyScaling_internal(X_new, fit$xCentres, fit$xRanges)
+  metricAug <- rep(fit$metric_red, fit$member_red)
+  xNewScaled[, metricAug != 0] <- X_new[, metricAug != 0]
+  nObs <- nrow(xNewScaled)
+  m <- length(fit$posteriorTess[[1]])
+  pred_mat <- matrix(0, nObs, length(fit$posteriorTess))
+  for (s in seq_along(fit$posteriorTess)) {
+    draw_pred <- numeric(nObs)
+    for (j in seq_len(m)) {
+      idx <- AddiVortes:::cellIndices(
+        xNewScaled,
+        fit$posteriorTess[[s]][[j]],
+        fit$posteriorDim[[s]][[j]],
+        fit$metric_red,
+        fit$member_red
+      )
+      draw_pred <- draw_pred + fit$posteriorPred[[s]][[j]][idx]
+    }
+    pred_mat[, s] <- draw_pred
+  }
+  preds_ref <- rowMeans(pred_mat) * fit$yRange + fit$yCentre
+
+  expect_equal(preds_cpp, preds_ref)
 })
 
 # --- Tests for plot.AddiVortes() ---
@@ -475,7 +562,7 @@ test_that("traceplots.AddiVortes handles empty posterior samples", {
   )
 
   expect_error(
-    traceplots(obj),
+    traceplots.AddiVortes(obj),
     "No posterior samples available"
   )
 })

@@ -2,7 +2,7 @@
 % Please edit documentation in R/AddiVortesFit.R
 \name{traceplots.AddiVortes}
 \alias{traceplots.AddiVortes}
-\title{Trace Plot Diagnostics for AddiVortes}
+\title{Trace Plot Method for AddiVortes}
 \usage{
 \method{traceplots}{AddiVortes}(x, ask = FALSE, ...)
 }

@@ -4,6 +4,14 @@ knitr::opts_chunk$set(
   comment = "#>"
 )
 
+## ----eskin_usage, eval=FALSE--------------------------------------------------
+# fit_eskin <- AddiVortes(
+#   y = y_train,
+#   x = x_train,
+#   cat.onehot = FALSE,
+#   showProgress = FALSE
+# )
+
 ## ----simulate_data, message=FALSE, warning=FALSE------------------------------
 library(AddiVortes)
 
@@ -58,6 +66,7 @@ fit <- AddiVortes(
   totalMCMCIter = 500,
   mcmcBurnIn = 100,
   catScaling = 1, # default: binary columns span [0, 1]
+  cat.onehot = TRUE, # default: one-hot encoding
   showProgress = FALSE
 )
 
@@ -128,6 +137,7 @@ fit_cs2 <- AddiVortes(
   totalMCMCIter = 500,
   mcmcBurnIn = 100,
   catScaling = 2, # give categorical differences twice as much weight
+  cat.onehot = TRUE,
   showProgress = FALSE
 )
 
@@ -137,4 +147,50 @@ preds_cs2 <- predict(fit_cs2, x_test, showProgress = FALSE)
 ## ----catscaling_rmse----------------------------------------------------------
 cat("Test RMSE (catScaling = 1):", round(rmse_test, 3), "\n")
 cat("Test RMSE (catScaling = 2):", round(sqrt(mean((y_test - preds_cs2)^2)), 3), "\n")
+
+## ----fit_eskin, results='hide'------------------------------------------------
+# Use factors with fixed levels so integer codes stay aligned at prediction
+x_train_f <- x_train
+x_test_f <- x_test
+x_train_f$region <- factor(x_train$region, levels = c("East", "North", "South", "West"))
+x_train_f$product <- factor(x_train$product, levels = c("Basic", "Deluxe", "Premium"))
+x_test_f$region <- factor(x_test$region, levels = levels(x_train_f$region))
+x_test_f$product <- factor(x_test$product, levels = levels(x_train_f$product))
+
+fit_eskin <- AddiVortes(
+  y = y_train,
+  x = x_train_f,
+  m = 50,
+  totalMCMCIter = 500,
+  mcmcBurnIn = 100,
+  cat.onehot = FALSE, # Eskin distance on integer-coded categories
+  showProgress = FALSE
+)
+
+## ----eskin_predictions, results='hide'----------------------------------------
+preds_eskin <- predict(fit_eskin, x_test_f, showProgress = FALSE)
+
+## ----eskin_comparison---------------------------------------------------------
+rmse_eskin <- sqrt(mean((y_test - preds_eskin)^2))
+cat("Test RMSE (one-hot, catScaling = 1):", round(rmse_test, 3), "\n")
+cat("Test RMSE (Eskin):                   ", round(rmse_eskin, 3), "\n")
+cat("In-sample RMSE (one-hot):", round(fit$inSampleRmse, 3), "\n")
+cat("In-sample RMSE (Eskin):  ", round(fit_eskin$inSampleRmse, 3), "\n")
+
+## ----plot_eskin_comparison, fig.width=7, fig.height=5, fig.align='center'-----
+plot(y_test, preds,
+  col = adjustcolor("steelblue", alpha.f = 0.7), pch = 19, cex = 0.8,
+  xlab = "Observed values",
+  ylab = "Predicted values",
+  main = "One-hot vs Eskin: predicted vs observed"
+)
+points(y_test, preds_eskin,
+  col = adjustcolor("darkorange", alpha.f = 0.7), pch = 17, cex = 0.8
+)
+abline(0, 1, lwd = 2, lty = 2, col = "grey40")
+legend("topleft",
+  legend = c("One-hot", "Eskin"),
+  col = c("steelblue", "darkorange"),
+  pch = c(19, 17), bty = "n"
+)
 

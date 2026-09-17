@@ -1,5 +1,84 @@
 # AddiVortes News
 
+## AddiVortes 1.0.1
+
+* `cellIndices()` is now an internal helper and is no longer exported.
+* Default MCMC settings are 2000 iterations with 500 burn-in (previously
+  1200 iterations with 200 burn-in).
+* Added Leo Thomson as an author.
+* Fixed a clang `-Wabsolute-value` warning in the spherical distance kernel
+  by using `std::fabs` for floating-point absolute values.
+* Restored `traceplots()` as an S3 generic so the method is listed as
+  `traceplots(<AddiVortes>)` with the other S3 methods. The generic is
+  documented as an internal topic and does not appear in the package index.
+* Replaced a Unicode minus sign (U+2212) in the `AddiVortes()` help page
+  that caused LaTeX errors when CRAN built the PDF manual.
+
+## AddiVortes 1.0.0
+
+* Added binary and multi-category classification. `AddiVortes()` chooses
+  regression or classification from the response: factor, character and logical
+  vectors are classification (two levels: binary probit; three or more:
+  multinomial probit), numeric 0/1 responses are binary classification, and any
+  other numeric response remains Gaussian regression.
+* Binary classification follows the Albert-Chib latent-variable probit
+  extension of AddiVortes. Multi-category classification uses \(K-1\)
+  independent latent ensembles, with the first class as the reference level.
+  The residual variance is fixed at 1 on the latent scale, and cell means use
+  \(\sigma_\mu = 3/(k\sqrt{m})\).
+* `predict()` gains `type = "class"` and `type = "link"`. For classification,
+  `type = "response"` returns class probabilities and `type = "quantile"`
+  returns credible intervals on those probabilities. Prediction intervals are
+  not used for classification models.
+* Added a classification vignette covering automatic task detection, binary
+  probabilities and intervals, and multi-category probability matrices.
+
+## AddiVortes 0.7.1
+
+* Updated the categorical covariates vignette to document Eskin distance
+  (`cat.onehot = FALSE`), give guidance on choosing one-hot versus Eskin, and
+  compare the two approaches on a synthetic example. Andy Iskauskas added as a
+  vignette author. The `cat.onehot` help text and fit-time covariate summary now
+  mention Eskin distance as well.
+* Fixed a crash when fitting with `cat.onehot = FALSE` under the default
+  Euclidean `metric`: auto-detected categorical columns no longer keep a shared
+  Euclidean membership id, so Eskin distance and categorical centre proposals
+  receive the correct per-column level counts.
+* Fit and predict hot paths adopt several lessons from the Rust `addivortes`
+  engine while preserving the sampled chain bit-for-bit on the fixed-seed
+  Friedman and existing golden tests:
+  - incremental cell reassignment with cached winning distance keys for
+    add/remove/change-centre moves;
+  - active-dimension-only Euclidean nearest-centre search, with a specialised
+    all-Euclidean fast path;
+  - row-major packing of the covariate matrix for the nearest-neighbour loop;
+  - preallocated MCMC scratch buffers and deferred packaging of posterior
+    draws into R lists;
+  - flattened posterior traversal in `predict()`;
+  - tighter helpers (binary-column masks, precomputed categorical column
+    maps, no per-proposal `which_elem` allocations).
+* Added a fixed-seed Friedman benchmark test that locks in-sample and test
+  RMSE and reports fit/predict timings.
+* Resolved the conflicting `traceplots` documentation topics by documenting
+  trace plot creation only as the `traceplots.AddiVortes` class method, matching
+  the other AddiVortes S3 methods. The S3 generic remains for dispatch so
+  `traceplots(fit)` continues to work.
+
+## AddiVortes 0.7.0
+
+* `predict()` now evaluates the full posterior ensemble in a single C++ call
+  rather than looping in R over each retained draw and tessellation. The
+  previous path crossed the R/C++ boundary once per tessellation (typically
+  hundreds of thousands of times per `predict()`), which dominated runtime;
+  the compiled traversal removes that overhead with no change to the
+  prediction algorithm.
+* Removed the `parallel` and `cores` arguments from `predict()`, along with
+  the `parallel` and `pbapply` package dependencies that only served the old
+  R-side prediction loop.
+* Fit and predict now share a single-line C++ progress bar (percentage and
+  step counts) when `showProgress = TRUE`, instead of sparse multi-line
+  status prints.
+
 ## AddiVortes 0.6.9
 
 * Fixed a heap-buffer-overflow in `propose_internal()` when proposing a
