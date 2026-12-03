@@ -130,7 +130,7 @@ test_that("covariate summary helper reports counts and categorical encoding", {
   )
 })
 
-test_that("covariate summary helper reports Eskin distance when cat.onehot is FALSE", {
+test_that("covariate summary helper reports Eskin distance when catOnehot is FALSE", {
   x <- data.frame(
     cont = c(1, 2, 3),
     grp = factor(c("A", "B", "C"))
@@ -148,12 +148,22 @@ test_that("covariate summary helper reports Eskin distance when cat.onehot is FA
     c(
       "Covariate summary: 1 continuous, 1 categorical.",
       paste0(
-        "Categorical covariates use Eskin distance (cat.onehot = FALSE): ",
-        "each stays as one integer-coded column, with mismatch cost 2/d^2 ",
-        "for a variable with d levels."
+        "Categorical covariates use Eskin distance (catOnehot = FALSE): ",
+        "each stays as one integer-coded column, with mismatch cost w * 2/d^2 ",
+        "(default w = 1). Set eskinWeight = d^2/2 so that every mismatch ",
+        "contributes 1."
       )
     )
   )
+
+  weighted <- AddiVortes:::formatCovariateSummary_internal(
+    x,
+    metric = c("E", "E"),
+    catEncoding = NULL,
+    coh = FALSE,
+    eskin = list(columns = "grp", ncat = 3L, weight = 4.5)
+  )
+  expect_match(weighted[2], "Stored Eskin weights: grp = 4.5 (d = 3).", fixed = TRUE)
 })
 
 test_that("AddiVortes startup output reports categorical encoding", {
@@ -345,7 +355,7 @@ test_that("compiled ensemble predict matches the per-tessellation R reference", 
   preds_cpp <- predict(fit, X_new, showProgress = FALSE)
 
   xNewScaled <- applyScaling_internal(X_new, fit$xCentres, fit$xRanges)
-  metricAug <- rep(fit$metric_red, fit$member_red)
+  metricAug <- rep(fit$metricRed, fit$memberRed)
   xNewScaled[, metricAug != 0] <- X_new[, metricAug != 0]
   nObs <- nrow(xNewScaled)
   m <- length(fit$posteriorTess[[1]])
@@ -357,8 +367,8 @@ test_that("compiled ensemble predict matches the per-tessellation R reference", 
         xNewScaled,
         fit$posteriorTess[[s]][[j]],
         fit$posteriorDim[[s]][[j]],
-        fit$metric_red,
-        fit$member_red
+        fit$metricRed,
+        fit$memberRed
       )
       draw_pred <- draw_pred + fit$posteriorPred[[s]][[j]][idx]
     }

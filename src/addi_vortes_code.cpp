@@ -108,18 +108,23 @@ static double spherical_distance(std::span<const double> p1,
 
 static double categorical_distance(std::span<const double> p1,
                                    std::span<const double> p2,
-                                   const std::vector<int>& ncat) {
+                                   const std::vector<int>& ncat,
+                                   const std::vector<double>& weight) {
   if (p1.size() != p2.size()) {
     Rf_error("Points have incompatible dimensions.");
   }
   if (p1.size() != ncat.size()) {
     Rf_error("Point dimension does not match stated number of categorical variables.");
   }
+  if (p1.size() != weight.size()) {
+    Rf_error("Point dimension does not match the number of Eskin weights.");
+  }
   double dist = 0;
   for (size_t i = 0; i < p1.size(); ++i) {
     if (floor(p1[i]) != p1[i]) Rf_error("Not all coordinates in p1 are integer.");
     if (floor(p2[i]) != p2[i]) Rf_error("Not all coordinates in p2 are integer.");
-    if (p1[i] != p2[i]) dist += 2.0 / (ncat[i] * ncat[i]);
+    // w_k * 2 / d_k^2. A weight of 1 leaves the original Eskin term unchanged.
+    if (p1[i] != p2[i]) dist += weight[i] * (2.0 / (ncat[i] * ncat[i]));
   }
   return dist;
 }
@@ -128,7 +133,8 @@ static double categorical_distance(std::span<const double> p1,
 static double calc_distance(const double* vec1, const double* vec2, int p,
                             const std::vector<int>& nvals,
                             const std::vector<int>& type,
-                            const std::vector<int>& cats) {
+                            const std::vector<int>& cats,
+                            const std::vector<double>& cat_weight) {
   int idx = 0;
   double tot = 0;
   int cat_idx = 0;
@@ -141,9 +147,15 @@ static double calc_distance(const double* vec1, const double* vec2, int p,
     } else if (type[i] == 1) {
       tot += spherical_distance(subvec1, subvec2);
     } else if (type[i] == 2) {
+      if (cat_idx + these_vals > static_cast<int>(cats.size()) ||
+          cat_idx + these_vals > static_cast<int>(cat_weight.size())) {
+        Rf_error("Eskin level counts and weights do not cover the categorical columns.");
+      }
       std::vector<int> these_cats(cats.begin() + cat_idx,
                                   cats.begin() + cat_idx + these_vals);
-      tot += categorical_distance(subvec1, subvec2, these_cats);
+      std::vector<double> these_w(cat_weight.begin() + cat_idx,
+                                  cat_weight.begin() + cat_idx + these_vals);
+      tot += categorical_distance(subvec1, subvec2, these_cats, these_w);
       cat_idx += these_vals;
     }
     idx += these_vals;
@@ -308,6 +320,7 @@ static void assign_full_general(const double* x_row, int n, int p,
                                 const std::vector<int>& metric,
                                 const std::vector<int>& members,
                                 const std::vector<int>& cats,
+                                const std::vector<double>& cat_weight,
                                 AssignmentCache& out,
                                 std::vector<double>& synth) {
   out.assignment.resize(n);
@@ -320,7 +333,8 @@ static void assign_full_general(const double* x_row, int n, int p,
     int best_c = 0;
     for (int c = 0; c < nC; ++c) {
       for (int di = 0; di < d; ++di) synth[dim0[di]] = centres[c + di * nC];
-      const double key = calc_distance(row, synth.data(), p, members, metric, cats);
+      const double key = calc_distance(row, synth.data(), p, members, metric,
+                                       cats, cat_weight);
       if (key < best) {
         best = key;
         best_c = c;
@@ -337,6 +351,7 @@ static void reassign_added_general(const double* x_row, int n, int p,
                                    const std::vector<int>& metric,
                                    const std::vector<int>& members,
                                    const std::vector<int>& cats,
+                                   const std::vector<double>& cat_weight,
                                    const AssignmentCache& prev,
                                    AssignmentCache& out,
                                    std::vector<double>& synth) {
@@ -348,7 +363,8 @@ static void reassign_added_general(const double* x_row, int n, int p,
     const double* row = x_row + static_cast<size_t>(obs) * p;
     std::memcpy(synth.data(), row, static_cast<size_t>(p) * sizeof(double));
     for (int di = 0; di < d; ++di) synth[dim0[di]] = centres[added + di * nC];
-    const double key = calc_distance(row, synth.data(), p, members, metric, cats);
+    const double key = calc_distance(row, synth.data(), p, members, metric,
+                                     cats, cat_weight);
     if (key < out.best_keys[obs]) {
       out.best_keys[obs] = key;
       out.assignment[obs] = added;
@@ -363,6 +379,7 @@ static void reassign_moved_general(const double* x_row, int n, int p,
                                    const std::vector<int>& metric,
                                    const std::vector<int>& members,
                                    const std::vector<int>& cats,
+                                   const std::vector<double>& cat_weight,
                                    const AssignmentCache& prev,
                                    AssignmentCache& out,
                                    std::vector<double>& synth) {
@@ -378,7 +395,8 @@ static void reassign_moved_general(const double* x_row, int n, int p,
       int best_c = 0;
       for (int c = 0; c < nC; ++c) {
         for (int di = 0; di < d; ++di) synth[dim0[di]] = centres[c + di * nC];
-        const double key = calc_distance(row, synth.data(), p, members, metric, cats);
+        const double key = calc_distance(row, synth.data(), p, members, metric,
+                                         cats, cat_weight);
         if (key < best) {
           best = key;
           best_c = c;
@@ -388,7 +406,8 @@ static void reassign_moved_general(const double* x_row, int n, int p,
       out.best_keys[obs] = best;
     } else {
       for (int di = 0; di < d; ++di) synth[dim0[di]] = centres[moved + di * nC];
-      const double key = calc_distance(row, synth.data(), p, members, metric, cats);
+      const double key = calc_distance(row, synth.data(), p, members, metric,
+                                       cats, cat_weight);
       if (key < out.best_keys[obs] ||
           (key == out.best_keys[obs] && moved < incumbent)) {
         out.best_keys[obs] = key;
@@ -405,6 +424,7 @@ static void reassign_removed_general(const double* x_row, int n, int p,
                                      const std::vector<int>& metric,
                                      const std::vector<int>& members,
                                      const std::vector<int>& cats,
+                                     const std::vector<double>& cat_weight,
                                      const AssignmentCache& prev,
                                      AssignmentCache& out,
                                      std::vector<double>& synth) {
@@ -420,7 +440,8 @@ static void reassign_removed_general(const double* x_row, int n, int p,
       int best_c = 0;
       for (int c = 0; c < nC; ++c) {
         for (int di = 0; di < d; ++di) synth[dim0[di]] = centres[c + di * nC];
-        const double key = calc_distance(row, synth.data(), p, members, metric, cats);
+        const double key = calc_distance(row, synth.data(), p, members, metric,
+                                         cats, cat_weight);
         if (key < best) {
           best = key;
           best_c = c;
@@ -439,7 +460,206 @@ struct AssignScratch {
   std::vector<double> active;
   std::vector<double> synth;
   std::vector<int> dim0;
+  std::vector<int> circular_cols;
+  std::vector<int> circular_centre_cols;
+  bool circular_data_checked = false;
+  bool circular_data_finite = true;
+  std::vector<double> sphere_sin;
+  std::vector<double> sphere_cos;
+  std::vector<double> centre_sin;
+  std::vector<double> centre_cos;
 };
+
+static bool euclidean_circle_metric(int p, const std::vector<int>& metric,
+                                    const std::vector<int>& members) {
+  return p > 1 && metric.size() == 2 && members.size() == 2 &&
+    metric[0] == 0 && metric[1] == 1 &&
+    members[0] == p - 1 && members[1] == 1;
+}
+
+template<bool CircleActive>
+static void reassign_euclidean_circle(const double* x_row, int n, int p,
+                                      const double* centres, int nC,
+                                      int circle_col,
+                                      AssignmentDelta delta, int touched,
+                                      const AssignmentCache& prev,
+                                      AssignmentCache& out,
+                                      const AssignScratch& scratch) {
+  const bool full = delta == AssignmentDelta::FullRecompute ||
+    prev.assignment.size() != static_cast<size_t>(n) ||
+    prev.best_keys.size() != static_cast<size_t>(n);
+  out.assignment.resize(n);
+  out.best_keys.resize(n);
+  for (int obs = 0; obs < n; ++obs) {
+    const int incumbent = full ? 0 : prev.assignment[obs];
+    if (!full && delta == AssignmentDelta::CentreRemoved && incumbent != touched) {
+      out.assignment[obs] = incumbent > touched ? incumbent - 1 : incumbent;
+      out.best_keys[obs] = prev.best_keys[obs];
+      continue;
+    }
+
+    const bool scan_all = full ||
+      ((delta == AssignmentDelta::CentreMoved ||
+        delta == AssignmentDelta::CentreRemoved) && incumbent == touched);
+    const int first = scan_all ? 0 :
+      (delta == AssignmentDelta::CentreAdded ? nC - 1 : touched);
+    const int end = scan_all ? nC : first + 1;
+    double best = scan_all ? std::numeric_limits<double>::infinity() : prev.best_keys[obs];
+    int best_c = scan_all ? 0 : incumbent;
+    const double* row = x_row + static_cast<size_t>(obs) * p;
+    for (int c = first; c < end; ++c) {
+      double key = 0.0;
+      for (size_t i = 0; i < scratch.circular_cols.size(); ++i) {
+        const double diff = row[scratch.circular_cols[i]] -
+          centres[c + scratch.circular_centre_cols[i] * nC];
+        key += diff * diff;
+      }
+      if constexpr (CircleActive) {
+        const double a1 = std::fabs(row[p - 1] - centres[c + circle_col * nC]);
+        const double a2 = 2 * M_PI - a1;
+        key += (a1 < a2) ? a1 * a1 : a2 * a2;
+      }
+      if (key < best ||
+          (!scan_all && delta == AssignmentDelta::CentreMoved &&
+           key == best && c < best_c)) {
+        best = key;
+        best_c = c;
+      }
+    }
+    out.assignment[obs] = best_c;
+    out.best_keys[obs] = best;
+  }
+}
+
+template<bool LatActive, bool LonActive>
+static void reassign_sphere2_active(const double* x_row, int n,
+                                    const double* centres, int nC,
+                                    int lat_col, int lon_col,
+                                    AssignmentDelta delta, int touched,
+                                    const AssignmentCache& prev, AssignmentCache& out,
+                                    const std::vector<int>& metric,
+                                    const std::vector<int>& members,
+                                    const std::vector<int>& cats,
+                                    const std::vector<double>& cat_weight,
+                                    AssignScratch& scratch) {
+  const bool full = delta == AssignmentDelta::FullRecompute ||
+                    prev.assignment.size() != static_cast<size_t>(n) ||
+                    prev.best_keys.size() != static_cast<size_t>(n);
+  out.assignment.resize(n);
+  out.best_keys.resize(n);
+  for (int obs = 0; obs < n; ++obs) {
+    const int incumbent = full ? 0 : prev.assignment[obs];
+    if (!full && delta == AssignmentDelta::CentreRemoved && incumbent != touched) {
+      out.assignment[obs] = incumbent > touched ? incumbent - 1 : incumbent;
+      out.best_keys[obs] = prev.best_keys[obs];
+      continue;
+    }
+
+    const bool scan_all = full ||
+      ((delta == AssignmentDelta::CentreMoved ||
+        delta == AssignmentDelta::CentreRemoved) && incumbent == touched);
+    const int first = scan_all ? 0 :
+      (delta == AssignmentDelta::CentreAdded ? nC - 1 : touched);
+    const int end = scan_all ? nC : first + 1;
+    double best = scan_all ? std::numeric_limits<double>::infinity() : prev.best_keys[obs];
+    int best_c = scan_all ? 0 : incumbent;
+    const double sin_lat = scratch.sphere_sin[obs];
+    const double cos_lat = scratch.sphere_cos[obs];
+    const double lon = x_row[2 * static_cast<size_t>(obs) + 1];
+    const auto exact_key = [&](int c) {
+      const double* row = x_row + 2 * static_cast<size_t>(obs);
+      double centre[2] = {row[0], row[1]};
+      if constexpr (LatActive) centre[0] = centres[c + lat_col * nC];
+      if constexpr (LonActive) centre[1] = centres[c + lon_col * nC];
+      return calc_distance(row, centre, 2, members, metric, cats, cat_weight);
+    };
+    for (int c = first; c < end; ++c) {
+      double angle_diff = 1.0;
+      if constexpr (LonActive) {
+        // Match spherical_distance() / the general metric path: use cos of the
+        // longitude difference rather than the angle-addition identity. The
+        // identity is stabler for large angles, but it disagrees with cos(a-b)
+        // in the last few ULPs and can flip nearest-centre ties on some libms.
+        angle_diff = std::cos(lon - centres[c + lon_col * nC]);
+      }
+      double cosine = sin_lat * (LatActive ? scratch.centre_sin[c] : sin_lat) +
+        cos_lat * (LatActive ? scratch.centre_cos[c] : cos_lat) * angle_diff;
+      if (cosine > 1.0) cosine = 1.0;
+      if (cosine < -1.0) cosine = -1.0;
+      const double key = -cosine;
+      bool wins = key < best;
+      // Resolve near-ties using the general metric, including its acos rounding.
+      // Tolerance is absolute on the cosine key in [-1, 1]; wide enough to catch
+      // libm ULP disagreements without forcing acos on clearly separated centres.
+      constexpr double near_tie =
+        1e-12 + 16 * std::numeric_limits<double>::epsilon();
+      if (std::fabs(key - best) <= near_tie) {
+        const double candidate = exact_key(c);
+        const double incumbent_key = exact_key(best_c);
+        wins = candidate < incumbent_key ||
+          (candidate == incumbent_key && c < best_c);
+      }
+      if (wins) {
+        best = key;
+        best_c = c;
+      }
+    }
+    out.assignment[obs] = best_c;
+    out.best_keys[obs] = best;
+  }
+}
+
+// For one two-coordinate sphere, the cosine of the angular distance is a
+// monotone comparison key. Cache trigonometry and avoid acos per pair.
+static void reassign_sphere2(const double* x_row, int n,
+                             const double* centres, int nC, int d,
+                             const int* dim0, AssignmentDelta delta, int touched,
+                             const AssignmentCache& prev, AssignmentCache& out,
+                             const std::vector<int>& metric,
+                             const std::vector<int>& members,
+                             const std::vector<int>& cats,
+                             const std::vector<double>& cat_weight,
+                             AssignScratch& scratch) {
+  if (scratch.sphere_sin.size() != static_cast<size_t>(n)) {
+    scratch.sphere_sin.resize(n);
+    scratch.sphere_cos.resize(n);
+    for (int obs = 0; obs < n; ++obs) {
+      const double* row = x_row + 2 * static_cast<size_t>(obs);
+      scratch.sphere_sin[obs] = std::sin(row[0]);
+      scratch.sphere_cos[obs] = std::cos(row[0]);
+    }
+  }
+
+  int lat_col = -1;
+  int lon_col = -1;
+  for (int di = 0; di < d; ++di) {
+    if (dim0[di] == 0) lat_col = di;
+    else if (dim0[di] == 1) lon_col = di;
+  }
+  if (lat_col >= 0) {
+    scratch.centre_sin.resize(nC);
+    scratch.centre_cos.resize(nC);
+    for (int c = 0; c < nC; ++c) {
+      const double lat = centres[c + lat_col * nC];
+      scratch.centre_sin[c] = std::sin(lat);
+      scratch.centre_cos[c] = std::cos(lat);
+    }
+  }
+
+  if (lat_col >= 0 && lon_col >= 0) {
+    reassign_sphere2_active<true, true>(x_row, n, centres, nC, lat_col, lon_col,
+      delta, touched, prev, out, metric, members, cats, cat_weight, scratch);
+  } else if (lat_col >= 0) {
+    reassign_sphere2_active<true, false>(x_row, n, centres, nC, lat_col, lon_col,
+      delta, touched, prev, out, metric, members, cats, cat_weight, scratch);
+  } else if (lon_col >= 0) {
+    reassign_sphere2_active<false, true>(x_row, n, centres, nC, lat_col, lon_col,
+      delta, touched, prev, out, metric, members, cats, cat_weight, scratch);
+  } else {
+    reassign_sphere2_active<false, false>(x_row, n, centres, nC, lat_col, lon_col,
+      delta, touched, prev, out, metric, members, cats, cat_weight, scratch);
+  }
+}
 
 static void reassign(const double* x_row, int n, int p,
                      const double* centres, int nC, int d,
@@ -449,11 +669,51 @@ static void reassign(const double* x_row, int n, int p,
                      const std::vector<int>& metric,
                      const std::vector<int>& members,
                      const std::vector<int>& cats,
+                     const std::vector<double>& cat_weight,
                      const AssignmentCache& prev,
                      AssignmentCache& out,
                      AssignScratch& scratch) {
   scratch.dim0.resize(d);
   for (int i = 0; i < d; ++i) scratch.dim0[i] = dim1[i] - 1;
+
+  if (p == 2 && metric.size() == 1 && metric[0] == 1 &&
+      members.size() == 1 && members[0] == 2) {
+    reassign_sphere2(x_row, n, centres, nC, d, scratch.dim0.data(),
+                     delta, touched, prev, out, metric, members, cats, cat_weight, scratch);
+    return;
+  }
+
+  const bool circular = euclidean_circle_metric(p, metric, members);
+  if (circular && !scratch.circular_data_checked) {
+    scratch.circular_data_finite = n == 0 || std::all_of(
+      x_row, x_row + static_cast<size_t>(n) * p,
+      [](double value) { return std::isfinite(value); });
+    scratch.circular_data_checked = true;
+  }
+  if (circular && scratch.circular_data_finite) {
+    scratch.circular_cols.clear();
+    scratch.circular_centre_cols.clear();
+    int circle_col = -1;
+    // The general kernel sums Euclidean coordinates in global column order.
+    for (int col = 0; col < p; ++col) {
+      for (int di = 0; di < d; ++di) {
+        if (scratch.dim0[di] != col) continue;
+        if (col == p - 1) circle_col = di;
+        else {
+          scratch.circular_cols.push_back(col);
+          scratch.circular_centre_cols.push_back(di);
+        }
+      }
+    }
+    if (circle_col >= 0) {
+      reassign_euclidean_circle<true>(x_row, n, p, centres, nC, circle_col,
+                                     delta, touched, prev, out, scratch);
+    } else {
+      reassign_euclidean_circle<false>(x_row, n, p, centres, nC, circle_col,
+                                      delta, touched, prev, out, scratch);
+    }
+    return;
+  }
 
   const bool cold = prev.assignment.size() != static_cast<size_t>(n) ||
                     prev.best_keys.size() != static_cast<size_t>(n);
@@ -463,7 +723,7 @@ static void reassign(const double* x_row, int n, int p,
                             out, scratch.active);
     } else {
       assign_full_general(x_row, n, p, centres, nC, d, scratch.dim0.data(),
-                          metric, members, cats, out, scratch.synth);
+                          metric, members, cats, cat_weight, out, scratch.synth);
     }
     return;
   }
@@ -491,21 +751,22 @@ static void reassign(const double* x_row, int n, int p,
     switch (delta) {
       case AssignmentDelta::CentreAdded:
         reassign_added_general(x_row, n, p, centres, nC, d, scratch.dim0.data(),
-                               metric, members, cats, prev, out, scratch.synth);
+                               metric, members, cats, cat_weight, prev, out,
+                               scratch.synth);
         break;
       case AssignmentDelta::CentreMoved:
         reassign_moved_general(x_row, n, p, centres, nC, d, scratch.dim0.data(),
-                               touched, metric, members, cats, prev, out,
-                               scratch.synth);
+                               touched, metric, members, cats, cat_weight, prev,
+                               out, scratch.synth);
         break;
       case AssignmentDelta::CentreRemoved:
         reassign_removed_general(x_row, n, p, centres, nC, d, scratch.dim0.data(),
-                                 touched, metric, members, cats, prev, out,
-                                 scratch.synth);
+                                 touched, metric, members, cats, cat_weight,
+                                 prev, out, scratch.synth);
         break;
       case AssignmentDelta::FullRecompute:
         assign_full_general(x_row, n, p, centres, nC, d, scratch.dim0.data(),
-                            metric, members, cats, out, scratch.synth);
+                            metric, members, cats, cat_weight, out, scratch.synth);
         break;
     }
   }
@@ -1015,13 +1276,77 @@ static FlatPosterior flatten_posterior(SEXP posteriorTess_sexp,
   return flat;
 }
 
+// Level counts and Eskin weights, one entry per categorical column in column
+// order. A NULL count vector uses the largest integer code in that column of
+// x (column-major). A NULL weight vector uses 1. A length-1 weight is recycled.
+static void categorical_spec(const double* x, int n, int p,
+                             const std::vector<int>& metric_aug,
+                             SEXP ncat_sexp, SEXP weight_sexp,
+                             std::vector<int>& ncats,
+                             std::vector<double>& weights) {
+  int n_cat = 0;
+  for (int m : metric_aug) {
+    if (m == 2) n_cat++;
+  }
+  ncats.clear();
+  weights.clear();
+  if (n_cat == 0) return;
+
+  if (!Rf_isNull(ncat_sexp)) {
+    if (TYPEOF(ncat_sexp) != INTSXP || Rf_length(ncat_sexp) != n_cat) {
+      Rf_error(
+        "Eskin level counts must be an integer vector with one entry per categorical column.");
+    }
+    const int* ptr = INTEGER(ncat_sexp);
+    ncats.assign(ptr, ptr + n_cat);
+  } else {
+    ncats.reserve(n_cat);
+    for (int i = 0; i < p; ++i) {
+      if (metric_aug[i] != 2) continue;
+      int max_val = 0;
+      for (int j = 0; j < n; ++j) {
+        if (x[i * n + j] > max_val)
+          max_val = static_cast<int>(x[i * n + j]);
+      }
+      ncats.push_back(max_val);
+    }
+  }
+
+  if (!Rf_isNull(weight_sexp)) {
+    if (TYPEOF(weight_sexp) != REALSXP) {
+      Rf_error("'eskinWeight' must be a numeric vector.");
+    }
+    const int wlen = Rf_length(weight_sexp);
+    const double* w = REAL(weight_sexp);
+    if (wlen == 1) {
+      if (!(w[0] > 0.0) || !std::isfinite(w[0])) {
+        Rf_error("'eskinWeight' must contain positive finite numbers.");
+      }
+      weights.assign(n_cat, w[0]);
+    } else if (wlen == n_cat) {
+      for (int i = 0; i < n_cat; ++i) {
+        if (!(w[i] > 0.0) || !std::isfinite(w[i])) {
+          Rf_error("'eskinWeight' must contain positive finite numbers.");
+        }
+        weights.push_back(w[i]);
+      }
+    } else {
+      Rf_error(
+        "'eskinWeight' must have length 1 or one value per categorical column.");
+    }
+  } else {
+    weights.assign(n_cat, 1.0);
+  }
+}
+
 extern "C" {
 
   // ---------------------------------------------------------------------------
   // knnx_index_cpp — uses the same active-dim / row-major assign path
   // ---------------------------------------------------------------------------
   SEXP knnx_index_cpp(SEXP tess_sexp, SEXP query_sexp, SEXP dim_sexp,
-                      SEXP dist_sexp, SEXP member_sexp) {
+                      SEXP dist_sexp, SEXP member_sexp,
+                      SEXP ncat_sexp, SEXP eskinWeight_sexp) {
     double* p_tess = REAL(tess_sexp);
     double* p_query = REAL(query_sexp);
     int* dim_p = INTEGER(dim_sexp);
@@ -1068,18 +1393,9 @@ extern "C" {
       for (int j = 0; j < members[i]; ++j) metric_aug.push_back(metric[i]);
     }
     std::vector<int> ncats;
-    if (in_vector(2, metric)) {
-      for (int i = 0; i < static_cast<int>(metric_aug.size()); ++i) {
-        if (metric_aug[i] == 2) {
-          int max_val = 0;
-          for (int j = 0; j < query_rows; ++j) {
-            if (p_query[i * query_rows + j] > max_val)
-              max_val = static_cast<int>(p_query[i * query_rows + j]);
-          }
-          ncats.push_back(max_val);
-        }
-      }
-    }
+    std::vector<double> cat_weight;
+    categorical_spec(p_query, query_rows, query_cols, metric_aug,
+                     ncat_sexp, eskinWeight_sexp, ncats, cat_weight);
 
     // Build reduced centres (active dims only, column-major) and dim1.
     const int d = static_cast<int>(active_dim_idx.size());
@@ -1101,7 +1417,7 @@ extern "C" {
     reassign(x_row.data(), query_rows, query_cols,
              centres.data(), tess_rows, d, dim1,
              AssignmentDelta::FullRecompute, 0, eucl,
-             metric, members, ncats,
+             metric, members, ncats, cat_weight,
              AssignmentCache{}, cache, scratch);
 
     SEXP result = PROTECT(Rf_allocMatrix(INTSXP, query_rows, 1));
@@ -1193,7 +1509,9 @@ extern "C" {
       SEXP showProgress_sexp,
       SEXP isClassification_sexp,
       SEXP yClass_sexp,
-      SEXP nLatents_sexp) {
+      SEXP nLatents_sexp,
+      SEXP eskinNcat_sexp,
+      SEXP eskinWeight_sexp) {
 
     const double* xScaled = REAL(xScaled_sexp);
     const double* yScaled = REAL(yScaled_sexp);
@@ -1253,21 +1571,16 @@ extern "C" {
     }
 
     std::vector<int> ncats;
+    std::vector<double> cat_weight;
     std::vector<int> cat_index_of_col(p, -1);
-    if (in_vector(2, metric_red)) {
+    if (in_vector(2, metric)) {
       int cat_i = 0;
       for (int i = 0; i < p; ++i) {
-        if (metric[i] == 2) {
-          int max_val = 0;
-          for (int j = 0; j < n; ++j) {
-            if (xScaled[i * n + j] > max_val)
-              max_val = static_cast<int>(xScaled[i * n + j]);
-          }
-          ncats.push_back(max_val);
-          cat_index_of_col[i] = cat_i++;
-        }
+        if (metric[i] == 2) cat_index_of_col[i] = cat_i++;
       }
     }
+    categorical_spec(xScaled, n, p, metric, eskinNcat_sexp, eskinWeight_sexp,
+                     ncats, cat_weight);
 
     const bool euclidean = all_euclidean_metric(metric_red);
 
@@ -1301,7 +1614,7 @@ extern "C" {
       reassign(x_row.data(), n, p,
                tess[j].data(), tess_nC[j], tess_d[j], dim_j[j],
                AssignmentDelta::FullRecompute, 0, euclidean,
-               metric_red, member_red, ncats,
+               metric_red, member_red, ncats, cat_weight,
                AssignmentCache{}, caches[j], assign_scratch);
     }
 
@@ -1418,7 +1731,7 @@ extern "C" {
           reassign(x_row.data(), n, p,
                    prop.tess.data(), prop.nC, static_cast<int>(prop.dim.size()),
                    prop.dim, prop.delta, prop.touched, euclidean,
-                   metric_red, member_red, ncats,
+                   metric_red, member_red, ncats, cat_weight,
                    caches[j], prop_cache, assign_scratch);
 
           // Option 5: one pass builds both aggregates; reused for MH and mu draw
@@ -1598,7 +1911,9 @@ extern "C" {
       SEXP posteriorPred_sexp,
       SEXP metric_sexp,
       SEXP member_sexp,
-      SEXP showProgress_sexp) {
+      SEXP showProgress_sexp,
+      SEXP eskinNcat_sexp,
+      SEXP eskinWeight_sexp) {
 
     const double* xNew = REAL(xNew_sexp);
     int n = Rf_nrows(xNew_sexp);
@@ -1634,18 +1949,9 @@ extern "C" {
       for (int j = 0; j < members[i]; ++j) metric_aug.push_back(metric[i]);
     }
     std::vector<int> ncats;
-    if (in_vector(2, metric)) {
-      for (int i = 0; i < p; ++i) {
-        if (metric_aug[i] == 2) {
-          int max_val = 0;
-          for (int j = 0; j < n; ++j) {
-            if (xNew[i * n + j] > max_val)
-              max_val = static_cast<int>(xNew[i * n + j]);
-          }
-          ncats.push_back(max_val);
-        }
-      }
-    }
+    std::vector<double> cat_weight;
+    categorical_spec(xNew, n, p, metric_aug, eskinNcat_sexp, eskinWeight_sexp,
+                     ncats, cat_weight);
 
     const bool euclidean = all_euclidean_metric(metric);
     std::vector<double> x_row;
@@ -1661,6 +1967,59 @@ extern "C" {
 
     const int progressWidth = 40;
     int lastFilled = -1;
+
+    if ((p == 2 && metric.size() == 1 && metric[0] == 1 &&
+         members.size() == 1 && members[0] == 2) ||
+        euclidean_circle_metric(p, metric, members)) {
+      std::fill(p_out, p_out + static_cast<size_t>(n) * numSamples, 0.0);
+      int lastProgress = 0;
+      for (int j = 0; j < m; ++j) {
+        int previous = -1;
+        for (int s = 0; s < numSamples; ++s) {
+          const int idx = s * m + j;
+          const int nC = flat.nC[idx];
+          const int d = flat.d[idx];
+          const size_t centre_count = static_cast<size_t>(nC) * d;
+          const bool unchanged = previous >= 0 &&
+            flat.nC[previous] == nC && flat.d[previous] == d &&
+            std::equal(flat.dims.begin() + flat.dim_off[idx],
+                       flat.dims.begin() + flat.dim_off[idx] + d,
+                       flat.dims.begin() + flat.dim_off[previous]) &&
+            (centre_count == 0 ||
+             std::memcmp(flat.centres.data() + flat.centre_off[idx],
+                         flat.centres.data() + flat.centre_off[previous],
+                         centre_count * sizeof(double)) == 0);
+
+          if (!unchanged) {
+            const double* centres = flat.centres.data() + flat.centre_off[idx];
+            dim1.assign(flat.dims.begin() + flat.dim_off[idx],
+                        flat.dims.begin() + flat.dim_off[idx] + d);
+            reassign(x_row.data(), n, p, centres, nC, d, dim1,
+                     AssignmentDelta::FullRecompute, 0, euclidean,
+                     metric, members, ncats, cat_weight,
+                     AssignmentCache{}, cache, assign_scratch);
+          }
+
+          const double* mu = flat.mus.data() + flat.mu_off[idx];
+          double* draw = p_out + static_cast<size_t>(s) * n;
+          for (int obs = 0; obs < n; ++obs)
+            draw[obs] += mu[cache.assignment[obs]];
+          previous = idx;
+
+          const int progress = static_cast<int>(
+            (static_cast<long long>(j) * numSamples + s + 1) / m);
+          if (progress != lastProgress) {
+            maybe_progress("Predict", progress, numSamples, progressWidth,
+                           lastFilled, showProgress);
+            lastProgress = progress;
+          } else if (s % 64 == 0) {
+            R_CheckUserInterrupt();
+          }
+        }
+      }
+      UNPROTECT(1);
+      return outPredMatrix;
+    }
 
     for (int s = 0; s < numSamples; ++s) {
       maybe_progress("Predict", s + 1, numSamples, progressWidth,
@@ -1678,7 +2037,7 @@ extern "C" {
 
         reassign(x_row.data(), n, p, centres, nC, d, dim1,
                  AssignmentDelta::FullRecompute, 0, euclidean,
-                 metric, members, ncats,
+                 metric, members, ncats, cat_weight,
                  AssignmentCache{}, cache, assign_scratch);
 
         for (int obs = 0; obs < n; ++obs)

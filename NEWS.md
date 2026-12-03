@@ -1,5 +1,53 @@
 # AddiVortes News
 
+## AddiVortes 1.0.4
+
+* Standardised user-facing argument and fit-object names on camelCase, and
+  renamed several opaque prior parameters so their role is clearer without
+  reading the paper. Help pages still cross-reference the Stone and Gosling
+  (2025) symbols: `nu` to `sigmaDf` (ν), `q` to `sigmaQuantile` (q),
+  `k` to `meanScale` (k), `sd` to `centreProposalSd`, `Omega` to
+  `expectedDims` (Ω), `LambdaRate` to `centreRate` (λ), and `InitialSigma`
+  to `initialSigma`. Fit objects now expose `metricRed` / `memberRed`
+  instead of `metric_red` / `member_red`. Internal `one.hot` became `oneHot`.
+* Euclidean centre-move proposals now honour `centreProposalSd`. Previously the
+  `sd` argument was overwritten during set-up and Euclidean dimensions were
+  hard-coded to `0.8`.
+
+## AddiVortes 1.0.3
+
+* The two-dimensional spherical assignment fast path now uses
+  `cos(longitude difference)`, matching `spherical_distance()` and the general
+  metric path. The previous angle-addition identity disagreed in the last few
+  ULPs on some libms (notably glibc on Ubuntu) and could flip nearest-centre
+  ties. Near-tie resolution still falls back to the general metric, with a
+  slightly wider cosine tolerance.
+* The CRAN smoke test that scans Rd pages for Unicode minus (U+2212) falls back
+  to the source `man/` directory when the installed help database is missing,
+  so local/`load_all` checks on R >= 4.4 no longer fail with "installed help
+  ... is corrupt".
+* Renamed `cat.onehot` to `catOnehot`, and the `new_AddiVortes()` arguments
+  `metric_aug` / `member_aug` to `metricAug` / `memberAug`, matching the
+  package's camelCase argument style (`catScaling`, `eskinWeight`, and so on).
+
+## AddiVortes 1.0.2
+
+* Fitting and prediction for a single two-coordinate spherical space use cached
+  trigonometric values and faster nearest-centre comparisons. Prediction also
+  reuses assignments when consecutive posterior draws share a tessellation.
+* Mixed Euclidean and one-dimensional circular models use a faster distance
+  kernel and reuse unchanged tessellation assignments during prediction.
+* `AddiVortes()` gains `eskinWeight` for Eskin distance
+  (`cat.onehot = FALSE`). A mismatch on categorical column k contributes
+  `w_k * 2 / d_k^2`, where `d_k` is the largest integer code of that column
+  in the training data. The default `w_k = 1` keeps the original Eskin cost,
+  so existing Eskin fits are unchanged. `w_k = d_k^2 / 2` makes every mismatch
+  contribute 1, in line with one full-range Euclidean covariate. A scalar is
+  recycled across columns. The weights and the training level counts are
+  stored on the fit and reused by `predict()`, so a test set that omits a
+  training level cannot change `d_k` or `w_k`. `catScaling` remains the
+  one-hot control and is still ignored for Eskin distance.
+
 ## AddiVortes 1.0.1
 
 * `cellIndices()` is now an internal helper and is no longer exported.

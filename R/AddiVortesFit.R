@@ -13,12 +13,15 @@
 #' @param inSampleRmse The in-sample RMSE.
 #' @param metric The metric used for scaling covariates (default "E" for Euclidean).
 #' @param members The membership vector for the covariates
-#' @param metric_aug The augmented metric after categorical variables are converted
+#' @param metricAug The augmented metric after categorical variables are converted
 #' to one-hot
-#' @param member_aug The membership vector corresponding to metric_aug
+#' @param memberAug The membership vector corresponding to metricAug
 #' @param catEncoding Optional list of categorical encoding metadata returned by
 #'   \code{encodeCategories_internal}, or \code{NULL} if no categorical covariates
 #'   were present.
+#' @param eskin Optional list of training Eskin level counts and weights, or
+#'   \code{NULL} when Eskin distance was not used. \code{predict()} reuses these
+#'   values instead of recomputing them from new data.
 #' @param traceStats Optional data frame of per-iteration MCMC trace statistics.
 #' @param task The modelling task: `"regression"`, `"binary"` or `"multinomial"`.
 #' @param classLevels Character vector of class labels for classification fits,
@@ -39,9 +42,10 @@ new_AddiVortes <- function(posteriorTess, posteriorDim,
                            xCentres, xRanges, yCentre, yRange,
                            inSampleRmse, metric = "E",
                            members = rep(1, length(xCentres)),
-                           metric_aug = "E",
-                           member_aug = rep(1, length(xCentres)),
+                           metricAug = "E",
+                           memberAug = rep(1, length(xCentres)),
                            catEncoding = NULL,
+                           eskin = NULL,
                            traceStats = NULL,
                            task = "regression",
                            classLevels = NULL,
@@ -49,8 +53,8 @@ new_AddiVortes <- function(posteriorTess, posteriorDim,
                            mPerLatent = NA_integer_,
                            inSampleAccuracy = NA_real_,
                            inSampleBrier = NA_real_) {
-  member_length <- sapply(unique(member_aug), function(x) sum(member_aug == x))
-  metric_type <- sapply(unique(member_aug), function(x) metric_aug[which(member_aug == x)[1]])
+  member_length <- sapply(unique(memberAug), function(x) sum(memberAug == x))
+  metric_type <- sapply(unique(memberAug), function(x) metricAug[which(memberAug == x)[1]])
   if (is.na(mPerLatent)) {
     n_tess <- if (length(posteriorTess) > 0) length(posteriorTess[[1]]) else 0L
     mPerLatent <- as.integer(n_tess / max(1L, nLatents))
@@ -68,9 +72,10 @@ new_AddiVortes <- function(posteriorTess, posteriorDim,
       inSampleRmse = inSampleRmse,
       metric = metric,
       members = members,
-      metric_red = metric_type,
-      member_red = member_length,
+      metricRed = metric_type,
+      memberRed = member_length,
       catEncoding = catEncoding,
+      eskin = eskin,
       traceStats = traceStats,
       task = task,
       classLevels = classLevels,
@@ -80,6 +85,24 @@ new_AddiVortes <- function(posteriorTess, posteriorDim,
       inSampleBrier = inSampleBrier
     ),
     class = "AddiVortes"
+  )
+}
+
+#' Training Eskin arguments for the compiled predictor.
+#'
+#' @param object An AddiVortes fit.
+#' @return A list with \code{ncat} and \code{weight}, both \code{NULL} when the
+#'   fit has no stored Eskin specification. \code{NULL} makes the compiled code
+#'   infer level counts from the matrix it is given and use weight 1.
+#' @keywords internal
+#' @noRd
+eskinCallArgs_internal <- function(object) {
+  if (is.null(object) || is.null(object$eskin)) {
+    return(list(ncat = NULL, weight = NULL))
+  }
+  list(
+    ncat = as.integer(object$eskin$ncat),
+    weight = as.double(object$eskin$weight)
   )
 }
 
@@ -426,7 +449,7 @@ predict.AddiVortes <- function(object, newdata,
     if (ncol(newdata) != length(object$xCentres)) {
       stop("Number of columns in `newdata` does not match the original training data.")
     }
-    san_data <- covariateStructure_internal(newdata, object$metric, object$members, one.hot = FALSE)
+    san_data <- covariateStructure_internal(newdata, object$metric, object$members, oneHot = FALSE)
     newdata <- as.matrix(san_data$data)
   }
 
@@ -464,7 +487,7 @@ predict.AddiVortes <- function(object, newdata,
   # move Euclidean covariates ahead of spherical ones). The per-column augmented
   # metric is recovered from the reduced representation used for distances, which
   # is already aligned to the reordered columns.
-  metricAug <- rep(object$metric_red, object$member_red)
+  metricAug <- rep(object$metricRed, object$memberRed)
   xNewScaled[, metricAug != 0] <- newdata[, metricAug != 0]
   # Binary columns from categorical encoding are kept at their encoded values
   # (0 or catScaling) rather than being further scaled
@@ -491,16 +514,20 @@ predict.AddiVortes <- function(object, newdata,
     ))
   }
 
-  # Single compiled pass over all draws and tessellations
+  # Single compiled pass over all draws and tessellations.
+  # Eskin level counts and weights come from the training fit when present.
+  eskin_args <- eskinCallArgs_internal(object)
   newTestDataPredictionsMatrix <- .Call(
     "addi_vortes_predict_cpp",
     xNewScaled,
     posteriorTessSamples,
     posteriorDimSamples,
     posteriorPredSamples,
-    as.integer(object$metric_red),
-    as.integer(object$member_red),
-    as.logical(showProgress)
+    as.integer(object$metricRed),
+    as.integer(object$memberRed),
+    as.logical(showProgress),
+    eskin_args$ncat,
+    eskin_args$weight
   )
 
   # Add Gaussian noise for prediction intervals when computing quantiles

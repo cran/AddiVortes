@@ -10,18 +10,19 @@ AddiVortes(
   m = 200,
   totalMCMCIter = 2000,
   mcmcBurnIn = 500,
-  nu = 6,
-  q = 0.85,
-  k = 3,
-  sd = 0.8,
-  Omega = min(3, ncol(x)),
-  LambdaRate = 5,
-  InitialSigma = "Linear",
+  sigmaDf = 6,
+  sigmaQuantile = 0.85,
+  meanScale = 3,
+  centreProposalSd = 0.8,
+  expectedDims = min(3, ncol(x)),
+  centreRate = 5,
+  initialSigma = "Linear",
   thinning = 1,
   metric = "E",
   members = NULL,
   catScaling = 1,
-  cat.onehot = TRUE,
+  catOnehot = TRUE,
+  eskinWeight = 1,
   showProgress = interactive()
 )
 }
@@ -46,27 +47,33 @@ the number of tessellations \strong{per latent dimension} (there are
 
 \item{mcmcBurnIn}{The number of burn-in iterations. Default \code{500}.}
 
-\item{nu}{The degrees of freedom for the inverse-gamma prior on the residual
-variance. Ignored for classification, where the latent residual variance is
-fixed at 1.}
+\item{sigmaDf}{Degrees of freedom (\eqn{\nu}{nu} in Stone and Gosling, 2025)
+for the inverse-gamma prior on the residual variance. Ignored for
+classification, where the latent residual variance is fixed at 1.}
 
-\item{q}{The quantile used to set the inverse-gamma prior on the residual
-variance. Ignored for classification.}
+\item{sigmaQuantile}{Quantile (\eqn{q}{q} in the paper) used to calibrate the
+inverse-gamma prior on the residual variance. Ignored for classification.}
 
-\item{k}{Prior scale for tessellation output values. For regression,
+\item{meanScale}{Prior scale (\eqn{k}{k} in the paper) for tessellation cell
+means. For regression,
 \eqn{\sigma_\mu = 0.5/(k\sqrt{m})}{sigma_mu = 0.5/(k sqrt(m))} on the scaled
 response. For classification,
 \eqn{\sigma_\mu = 3/(k\sqrt{m})}{sigma_mu = 3/(k sqrt(m))} on the latent
-probit scale.}
+probit scale. Larger values shrink cell means more strongly towards zero.}
 
-\item{sd}{The standard deviation used in centre proposals.}
+\item{centreProposalSd}{Standard deviation used in Euclidean centre-move
+proposals. For non-Euclidean covariates the proposal scale is derived from
+the covariate range instead.}
 
-\item{Omega}{Omega/(number of covariates) is the prior probability of
-adding a dimension.}
+\item{expectedDims}{Prior expected number of active dimensions
+(\eqn{\Omega}{Omega} in the paper). The prior probability of adding a
+dimension is \eqn{\Omega / p}{expectedDims / p}, where \eqn{p}{p} is the
+number of covariates.}
 
-\item{LambdaRate}{The rate of the Poisson distribution for the number of centres.}
+\item{centreRate}{Poisson rate (\eqn{\lambda}{lambda} in the paper) for the
+number of centres in each tessellation.}
 
-\item{InitialSigma}{The method used to calculate the initial residual
+\item{initialSigma}{The method used to calculate the initial residual
 variance for regression (\code{"Linear"} or \code{"Naive"}). Ignored for
 classification.}
 
@@ -89,14 +96,29 @@ decrease below 1 to give them less weight. Binary indicator columns are named
 \code{"B"}, \code{"C"} produces columns \code{grp_B} and \code{grp_C}, with
 \code{"A"} as the reference level).}
 
-\item{cat.onehot}{Should categorical covariates be one-hot encoded? Default
+\item{catOnehot}{Should categorical covariates be one-hot encoded? Default
 \code{TRUE}. When \code{TRUE}, each categorical covariate with \emph{d} levels is expanded
 to \emph{d} - 1 binary indicators and distances are Euclidean (weighted by
 \code{catScaling}). When \code{FALSE}, categories are kept as a single
 integer-coded column and mismatches use Eskin distance (Eskin et al., 2002),
-with squared cost \eqn{2 / d^2} when levels differ and 0 when they match;
+with squared cost \eqn{w \times 2 / d^2}{w * 2 / d^2} when levels differ and
+0 when they match. \eqn{w}{w} is \code{eskinWeight} (default 1) and
 \code{catScaling} is then ignored. See the categorical covariates vignette
 for a comparison and guidance on which to use.}
+
+\item{eskinWeight}{Positive weights for Eskin mismatches when
+\code{catOnehot = FALSE}. A mismatch on categorical column \eqn{k}{k}
+contributes \eqn{w_k \times 2 / d_k^2}{w_k * 2 / d_k^2}, where
+\eqn{d_k}{d_k} is the largest integer code of that column in the training
+data. The default \code{1} keeps the unweighted Eskin cost
+\eqn{2 / d_k^2}{2 / d_k^2}. Length 1 (recycled across categorical columns)
+or one value per categorical column, in the order those columns appear in
+\code{x}. Setting \eqn{w_k = d_k^2 / 2}{w_k = d_k^2 / 2} makes every mismatch
+contribute 1, the same squared distance as one full-range Euclidean
+covariate, while the factor stays a single column. Non-positive values are
+an error. Ignored when \code{catOnehot = TRUE}. The weights and training level
+counts are stored on the fit and reused by \code{predict()}, so a test set that
+omits a training level cannot change \eqn{d_k}{d_k} or \eqn{w_k}{w_k}.}
 
 \item{showProgress}{Logical; if TRUE, a progress bar is shown during fitting.}
 }
@@ -104,7 +126,9 @@ for a comparison and guidance on which to use.}
 An AddiVortes object containing the posterior samples of the
 tessellations, dimensions and predictions, plus per-iteration trace
 statistics used by \code{traceplots()}. Classification fits also store \code{task},
-\code{classLevels}, \code{nLatents} and in-sample accuracy.
+\code{classLevels}, \code{nLatents} and in-sample accuracy. Eskin fits
+(\code{catOnehot = FALSE} with categorical columns) store \code{eskin}, a list of
+the training level counts and the \code{eskinWeight} values used by \code{predict()}.
 }
 \description{
 The AddiVortes model is a Bayesian nonparametric model that uses additive
@@ -116,10 +140,10 @@ chosen automatically from \code{y}.
 
 The function can handle multiple types of covariates, including continuous,
 spherical and categorical. Categorical covariates are automatically detected.
-By default (\code{cat.onehot = TRUE}) they are one-hot encoded, with the first
+By default (\code{catOnehot = TRUE}) they are one-hot encoded, with the first
 level of each categorical variable used as the reference category; the
 \code{catScaling} parameter then controls the weight of categorical differences in
-distance calculations. Setting \code{cat.onehot = FALSE} instead keeps each
+distance calculations. Setting \code{catOnehot = FALSE} instead keeps each
 categorical covariate as a single integer-coded column and uses Eskin
 distance (Eskin et al., 2002). For spherical covariates, the function assumes
 that the final spherical dimension corresponds to the polar angle, which has

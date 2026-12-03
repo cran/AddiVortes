@@ -8,7 +8,19 @@ knitr::opts_chunk$set(
 # fit_eskin <- AddiVortes(
 #   y = y_train,
 #   x = x_train,
-#   cat.onehot = FALSE,
+#   catOnehot = FALSE,
+#   showProgress = FALSE
+# )
+
+## ----eskin_overlap, eval=FALSE------------------------------------------------
+# fit_overlap <- AddiVortes(
+#   y = y_train,
+#   x = x_train,
+#   catOnehot = FALSE,
+#   eskinWeight = c(
+#     nlevels(x_train$region)^2 / 2,
+#     nlevels(x_train$product)^2 / 2
+#   ),
 #   showProgress = FALSE
 # )
 
@@ -66,7 +78,7 @@ fit <- AddiVortes(
   totalMCMCIter = 500,
   mcmcBurnIn = 100,
   catScaling = 1, # default: binary columns span [0, 1]
-  cat.onehot = TRUE, # default: one-hot encoding
+  catOnehot = TRUE, # default: one-hot encoding
   showProgress = FALSE
 )
 
@@ -137,7 +149,7 @@ fit_cs2 <- AddiVortes(
   totalMCMCIter = 500,
   mcmcBurnIn = 100,
   catScaling = 2, # give categorical differences twice as much weight
-  cat.onehot = TRUE,
+  catOnehot = TRUE,
   showProgress = FALSE
 )
 
@@ -163,7 +175,7 @@ fit_eskin <- AddiVortes(
   m = 50,
   totalMCMCIter = 500,
   mcmcBurnIn = 100,
-  cat.onehot = FALSE, # Eskin distance on integer-coded categories
+  catOnehot = FALSE, # Eskin distance on integer-coded categories
   showProgress = FALSE
 )
 
